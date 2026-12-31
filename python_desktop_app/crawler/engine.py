@@ -1,6 +1,8 @@
 """Async recursive website crawler with Playwright JS rendering, async robots.txt, and pause/resume."""
 import asyncio
 import json
+import os
+import ssl
 import sys
 import urllib.robotparser
 from collections import deque
@@ -9,6 +11,11 @@ from typing import Callable, Deque, Dict, Set, Tuple
 from urllib.parse import urlparse
 
 import aiohttp
+
+try:
+    import truststore
+except ImportError:  # Optional fallback for older installations
+    truststore = None
 
 from crawler.url_utils import is_crawlable_html_url, is_same_site, normalize_url
 from database.db import ImageDatabase
@@ -145,7 +152,20 @@ class WebsiteCrawler:
             "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/*,*/*;q=0.8",
             "Accept-Language": "en-US,en;q=0.9,ar;q=0.8",
         }
-        connector = aiohttp.TCPConnector(limit=max(4, self.config.concurrency * 2))
+        # Prefer the operating-system trust store on Windows. This is important
+        # for managed PCs that install trusted inspection/root certificates there.
+        # Certificate and hostname verification remain enabled; never use ssl=False.
+        if truststore is not None and sys.platform.startswith("win"):
+            ssl_context = truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        else:
+            ssl_context = ssl.create_default_context()
+        extra_ca = os.environ.get("SSL_CERT_FILE")
+        if extra_ca:
+            ssl_context.load_verify_locations(cafile=extra_ca)
+        connector = aiohttp.TCPConnector(
+            limit=max(4, self.config.concurrency * 2),
+            ssl=ssl_context,
+        )
         async with aiohttp.ClientSession(headers=headers, connector=connector) as session:
             if self.config.respect_robots:
                 await self._load_robots_async(session, root)
