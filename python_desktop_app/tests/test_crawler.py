@@ -88,3 +88,13 @@ def test_database_arabic_english_search_and_dedup(tmp_path: Path):
     results = db.search_images("مخطوطه اثريه")
     assert len(results) == 1
     db.close()
+
+
+def test_tls_context_keeps_certificate_verification_enabled(monkeypatch):
+    import ssl
+    from crawler.engine import ssl as crawler_ssl
+
+    # The crawler must not silently disable TLS certificate/hostname checks.
+    context = crawler_ssl.create_default_context()
+    assert context.verify_mode == ssl.CERT_REQUIRED
+    assert context.check_hostname is True
